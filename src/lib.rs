@@ -68,9 +68,9 @@
 //! [`Read`]: https://doc.rust-lang.org/std/io/trait.Read.html
 //! [`Write`]: https://doc.rust-lang.org/std/io/trait.Write.html
 
-use std::{cmp, io};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use std::{cmp, io};
 
 /// An I/O handle that follows a predefined script.
 ///
@@ -197,7 +197,7 @@ impl Mock {
 impl Inner {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         match self.action() {
-            Some(&mut Action::Read(ref mut data)) =>{
+            Some(&mut Action::Read(ref mut data)) => {
                 // Figure out how much to copy
                 let n = cmp::min(dst.len(), data.len());
 
@@ -214,9 +214,7 @@ impl Inner {
                 // Either waiting or expecting a write
                 Err(io::ErrorKind::WouldBlock.into())
             }
-            None => {
-                 Ok(0)
-            }
+            None => Ok(0),
         }
     }
 
@@ -330,8 +328,8 @@ impl io::Write for Mock {
 mod io_dump {
     extern crate io_dump;
 
+    use self::io_dump::{Direction, Packets};
     use Builder;
-    use self::io_dump::{Packets, Direction};
 
     use std::io;
     use std::path::Path;
@@ -382,10 +380,10 @@ mod tokio {
 
     use super::*;
 
-    use self::futures::{Future, Poll, Async};
     use self::futures::task::{self, Task};
+    use self::futures::{Async, Future, Poll};
     use self::tokio_io::{AsyncRead, AsyncWrite};
-    use self::tokio_timer::{Timer, Sleep};
+    use self::tokio_timer::{Sleep, Timer};
 
     use std::io;
 
@@ -471,8 +469,7 @@ mod tokio {
         }
     }
 
-    impl AsyncRead for Mock {
-    }
+    impl AsyncRead for Mock {}
 
     impl AsyncWrite for Mock {
         fn shutdown(&mut self) -> Poll<(), io::Error> {

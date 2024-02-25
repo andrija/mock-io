@@ -5,9 +5,9 @@ extern crate mock_io;
 extern crate futures;
 extern crate tokio_io;
 
-use mock_io::{Mock, Builder};
+use mock_io::{Builder, Mock};
 
-use futures::{Future, Poll, Async};
+use futures::{Async, Future, Poll};
 use tokio_io::io::read_to_end;
 
 use std::io::{self, Read, Write};
@@ -26,9 +26,7 @@ fn test_empty_mock() {
 
 #[test]
 fn test_single_read() {
-    let mut mock = Builder::new()
-        .read(b"hello world")
-        .build();
+    let mut mock = Builder::new().read(b"hello world").build();
 
     let mut buf = [0; 1024];
 
@@ -44,10 +42,7 @@ fn test_single_read() {
 fn test_async_read() {
     let dur = Duration::from_millis(100);
 
-    let mock = Builder::new()
-        .wait(dur)
-        .read(b"hello world")
-        .build();
+    let mock = Builder::new().wait(dur).read(b"hello world").build();
 
     let now = Instant::now();
 
@@ -62,9 +57,7 @@ fn test_async_read() {
 
 #[test]
 fn test_partial_read() {
-    let mut mock = Builder::new()
-        .read(b"hello world")
-        .build();
+    let mut mock = Builder::new().read(b"hello world").build();
 
     let mut buf = [0; 6];
 
@@ -86,10 +79,7 @@ fn test_read_when_expect_write() {
         wrote: bool,
     };
 
-    let mock = Builder::new()
-        .write(b"hello world")
-        .read(b"ping")
-        .build();
+    let mock = Builder::new().write(b"hello world").read(b"ping").build();
 
     let fut = MyFuture {
         mock: mock,
@@ -128,9 +118,7 @@ fn test_read_when_expect_write() {
 
 #[test]
 fn test_single_write() {
-    let mut mock = Builder::new()
-        .write(b"hello world")
-        .build();
+    let mut mock = Builder::new().write(b"hello world").build();
 
     let mut buf = [0; 1024];
 
@@ -143,9 +131,7 @@ fn test_single_write() {
 
 #[test]
 fn test_partial_write() {
-    let mut mock = Builder::new()
-        .write(b"hello world")
-        .build();
+    let mut mock = Builder::new().write(b"hello world").build();
 
     let mut buf = [0; 1024];
 
@@ -159,10 +145,7 @@ fn test_partial_write() {
 
 #[test]
 fn test_write_when_expecting_read() {
-    let mut mock = Builder::new()
-        .read(b"pong")
-        .write(b"ping")
-        .build();
+    let mut mock = Builder::new().read(b"pong").write(b"ping").build();
 
     let mut buf = [0; 1024];
 

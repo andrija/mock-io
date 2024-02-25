@@ -18,9 +18,7 @@ fn test_empty_mock() {
 
 #[test]
 fn test_single_read() {
-    let mut mock = Builder::new()
-        .read(b"hello world")
-        .build();
+    let mut mock = Builder::new().read(b"hello world").build();
 
     let mut buf = [0; 1024];
 
@@ -36,10 +34,7 @@ fn test_single_read() {
 fn test_blocking_read() {
     let dur = Duration::from_millis(100);
 
-    let mut mock = Builder::new()
-        .wait(dur)
-        .read(b"hello world")
-        .build();
+    let mut mock = Builder::new().wait(dur).read(b"hello world").build();
 
     let mut buf = [0; 1024];
     let now = Instant::now();
@@ -53,9 +48,7 @@ fn test_blocking_read() {
 
 #[test]
 fn test_partial_read() {
-    let mut mock = Builder::new()
-        .read(b"hello world")
-        .build();
+    let mut mock = Builder::new().read(b"hello world").build();
 
     let mut buf = [0; 6];
 
@@ -72,9 +65,7 @@ fn test_partial_read() {
 
 #[test]
 fn test_single_write() {
-    let mut mock = Builder::new()
-        .write(b"hello world")
-        .build();
+    let mut mock = Builder::new().write(b"hello world").build();
 
     let mut buf = [0; 1024];
 
@@ -87,9 +78,7 @@ fn test_single_write() {
 
 #[test]
 fn test_partial_write() {
-    let mut mock = Builder::new()
-        .write(b"hello world")
-        .build();
+    let mut mock = Builder::new().write(b"hello world").build();
 
     let mut buf = [0; 1024];
 
