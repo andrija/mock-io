@@ -49,16 +49,6 @@
 //! Attempting to write data that the mock isn't expected will result in a
 //! panic.
 //!
-//! # Tokio
-//!
-//! `Mock` also supports tokio by implementing `AsyncRead` and `AsyncWrite`.
-//! When using `Mock` in context of a Tokio task, it will automatically switch
-//! to "async" behavior (this can also be set explicitly by calling `set_async`
-//! on `Builder`).
-//!
-//! In async mode, calls to read and write are non-blocking and the task using
-//! the mock is notified when the readiness state changes.
-//!
 //! # `io-dump` dump files
 //!
 //! `Mock` can also be configured from an `io-dump` file. By doing this, the
@@ -79,8 +69,6 @@ use std::{cmp, io};
 #[derive(Debug)]
 pub struct Mock {
     inner: Inner,
-    tokio: TokioInner,
-    async: Option<bool>,
 }
 
 /// Builds `Mock` instances.
@@ -88,9 +76,6 @@ pub struct Mock {
 pub struct Builder {
     // Sequence of actions for the Mock to take
     actions: VecDeque<Action>,
-
-    // true for Tokio, false for blocking, None to auto detect
-    async: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,8 +138,6 @@ impl From<Builder> for Mock {
                 actions: src.actions,
                 waiting: None,
             },
-            tokio: TokioInner::default(),
-            async: src.async,
         }
     }
 }
@@ -186,11 +169,6 @@ impl Mock {
             }
             ret => ret,
         }
-    }
-
-    /// Returns `true` if running in a futures-rs task context
-    fn is_async(&self) -> bool {
-        self.async.unwrap_or(tokio::is_task_ctx())
     }
 }
 
@@ -302,21 +280,13 @@ impl Inner {
 
 impl io::Read for Mock {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
-        if self.is_async() {
-            async_read(self, dst)
-        } else {
-            self.sync_read(dst)
-        }
+        self.sync_read(dst)
     }
 }
 
 impl io::Write for Mock {
     fn write(&mut self, src: &[u8]) -> io::Result<usize> {
-        if self.is_async() {
-            async_write(self, src)
-        } else {
-            self.sync_write(src)
-        }
+        self.sync_write(src)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -339,7 +309,7 @@ mod io_dump {
         /// Open an `io-dump` file and return a new `Builder` representing the
         /// order of operations defined in the file.
         pub fn open<P: AsRef<Path>>(path: P) -> io::Result<Self> {
-            let file = try!(io_dump::open(path));
+            let file = io_dump::open(path)?;
             Ok(Self::from_packets(file))
         }
 
@@ -367,155 +337,5 @@ mod io_dump {
 
             ret
         }
-    }
-}
-
-use tokio::*;
-
-#[cfg(feature = "tokio")]
-mod tokio {
-    extern crate futures;
-    extern crate tokio_io;
-    extern crate tokio_timer;
-
-    use super::*;
-
-    use self::futures::task::{self, Task};
-    use self::futures::{Async, Future, Poll};
-    use self::tokio_io::{AsyncRead, AsyncWrite};
-    use self::tokio_timer::{Sleep, Timer};
-
-    use std::io;
-
-    impl Builder {
-        pub fn set_async(&mut self, is_async: bool) -> &mut Self {
-            self.async = Some(is_async);
-            self
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct TokioInner {
-        timer: Timer,
-        sleep: Option<Sleep>,
-        read_wait: Option<Task>,
-    }
-
-    impl Default for TokioInner {
-        fn default() -> Self {
-            // TODO: We probably want a higher resolution timer.
-            let timer = tokio_timer::wheel()
-                .tick_duration(Duration::from_millis(1))
-                .max_timeout(Duration::from_secs(3600))
-                .build();
-
-            TokioInner {
-                timer: timer,
-                sleep: None,
-                read_wait: None,
-            }
-        }
-    }
-
-    impl Mock {
-        fn maybe_wakeup_reader(&mut self) {
-            match self.inner.action() {
-                Some(&mut Action::Read(_)) | None => {
-                    if let Some(task) = self.tokio.read_wait.take() {
-                        task.notify();
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub fn async_read(me: &mut Mock, dst: &mut [u8]) -> io::Result<usize> {
-        loop {
-            if let Some(ref mut sleep) = me.tokio.sleep {
-                let res = try!(sleep.poll());
-
-                if !res.is_ready() {
-                    return Err(io::ErrorKind::WouldBlock.into());
-                }
-            }
-
-            // If a sleep is set, it has already fired
-            me.tokio.sleep = None;
-
-            match me.inner.read(dst) {
-                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if let Some(rem) = me.inner.remaining_wait() {
-                        me.tokio.sleep = Some(me.tokio.timer.sleep(rem));
-                    } else {
-                        me.tokio.read_wait = Some(task::current());
-                        return Err(io::ErrorKind::WouldBlock.into());
-                    }
-                }
-                ret => return ret,
-            }
-        }
-    }
-
-    pub fn async_write(me: &mut Mock, src: &[u8]) -> io::Result<usize> {
-        match me.inner.write(src) {
-            Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                panic!("unexpected WouldBlock");
-            }
-            ret => {
-                me.maybe_wakeup_reader();
-                ret
-            }
-        }
-    }
-
-    impl AsyncRead for Mock {}
-
-    impl AsyncWrite for Mock {
-        fn shutdown(&mut self) -> Poll<(), io::Error> {
-            Ok(Async::Ready(()))
-        }
-    }
-
-    /// Returns `true` if called from the context of a futures-rs Task
-    pub fn is_task_ctx() -> bool {
-        use std::panic;
-
-        // Save the existing panic hook
-        let h = panic::take_hook();
-
-        // Install a new one that does nothing
-        panic::set_hook(Box::new(|_| {}));
-
-        // Attempt to call the fn
-        let r = panic::catch_unwind(|| task::current()).is_ok();
-
-        // Re-install the old one
-        panic::set_hook(h);
-
-        // Return the result
-        r
-    }
-}
-
-#[cfg(not(feature = "tokio"))]
-mod tokio {
-    use Mock;
-
-    use std::io;
-
-    #[derive(Debug, Default)]
-    pub struct TokioInner;
-
-    pub fn async_read(_: &mut Mock, _: &mut [u8]) -> io::Result<usize> {
-        unreachable!();
-    }
-
-    pub fn async_write(_: &mut Mock, _: &[u8]) -> io::Result<usize> {
-        unreachable!();
-    }
-
-    pub fn is_task_ctx() -> bool {
-        false
     }
 }
