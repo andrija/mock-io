@@ -180,7 +180,7 @@ impl Inner {
                 let n = cmp::min(dst.len(), data.len());
 
                 // Copy the data into the `dst` slice
-                (&mut dst[..n]).copy_from_slice(&data[..n]);
+                dst[..n].copy_from_slice(&data[..n]);
 
                 // Drain the data from the source
                 data.drain(..n);
@@ -204,23 +204,20 @@ impl Inner {
         }
 
         for i in 0..self.actions.len() {
-            match self.actions[i] {
-                Action::Write(ref mut expect) => {
-                    let n = cmp::min(src.len(), expect.len());
+            if let Action::Write(ref mut expect) = self.actions[i] {
+                let n = cmp::min(src.len(), expect.len());
 
-                    assert_eq!(&src[..n], &expect[..n]);
+                assert_eq!(&src[..n], &expect[..n]);
 
-                    // Drop data that was matched
-                    expect.drain(..n);
-                    src = &src[n..];
+                // Drop data that was matched
+                expect.drain(..n);
+                src = &src[n..];
 
-                    ret += n;
+                ret += n;
 
-                    if src.is_empty() {
-                        return Ok(ret);
-                    }
+                if src.is_empty() {
+                    return Ok(ret);
                 }
-                _ => {}
             }
 
             // TODO: remove write
