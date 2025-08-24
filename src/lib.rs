@@ -296,7 +296,7 @@ mod io_dump {
     extern crate io_dump;
 
     use self::io_dump::{Direction, Packets};
-    use Builder;
+    use crate::Builder;
 
     use std::io;
     use std::path::Path;
