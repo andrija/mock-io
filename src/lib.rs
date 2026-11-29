@@ -78,17 +78,52 @@ pub struct Builder {
     actions: VecDeque<Action>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Action {
     Read(Vec<u8>),
     Write(Vec<u8>),
     Wait(Duration),
 }
 
+impl std::fmt::Debug for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Action::Read(items) => write!(f, "Action Read b\"{}\"", items.escape_ascii()),
+            Action::Write(items) => write!(f, "Action Write b\"{}\"", items.escape_ascii()),
+            Action::Wait(duration) => write!(f, "Action Duration {:?}", duration),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
     actions: VecDeque<Action>,
     waiting: Option<Instant>,
+}
+
+#[derive(Debug)]
+pub struct AssertError {
+    pub src: Vec<u8>,
+    pub expected: Vec<u8>,
+}
+
+impl std::fmt::Display for AssertError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Diff: {} <<>> {}",
+            &self.src.escape_ascii(),
+            &self.expected.escape_ascii()
+        )
+    }
+}
+
+impl std::error::Error for AssertError {}
+
+impl From<AssertError> for io::Error {
+    fn from(err: AssertError) -> io::Error {
+        io::Error::other(err)
+    }
 }
 
 impl Builder {
@@ -154,7 +189,10 @@ impl Mock {
                     } else {
                         // We've entered a dead lock scenario. The peer expects
                         // a write but we are reading.
-                        panic!("mock_io::Mock expects write but currently blocked in read");
+                        panic!(
+                            "mock_io::Mock expects write {:?} but currently blocked in read",
+                            self.inner.action().unwrap()
+                        );
                     }
                 }
                 ret => return ret,
@@ -199,7 +237,7 @@ impl Inner {
     fn write(&mut self, mut src: &[u8]) -> io::Result<usize> {
         let mut ret = 0;
 
-        if self.actions.is_empty() {
+        if self.action().is_none() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
 
@@ -207,7 +245,18 @@ impl Inner {
             if let Action::Write(ref mut expect) = self.actions[i] {
                 let n = cmp::min(src.len(), expect.len());
 
-                assert_eq!(&src[..n], &expect[..n]);
+                if src[..n] != expect[..n] {
+                    let mut src_copy: Vec<u8> = Vec::with_capacity(src.len());
+                    src_copy.extend(src);
+                    let mut expected_copy: Vec<u8> = Vec::with_capacity(expect.len());
+                    expected_copy.extend(&*expect);
+
+                    return Err(AssertError {
+                        src: src_copy,
+                        expected: expected_copy,
+                    }
+                    .into());
+                };
 
                 // Drop data that was matched
                 expect.drain(..n);
@@ -224,7 +273,7 @@ impl Inner {
         }
 
         if ret == 0 {
-            panic!("not expecting write");
+            panic!("not expecting write, next action {:?}", self.actions);
         }
 
         Ok(ret)
